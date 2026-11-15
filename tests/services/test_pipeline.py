@@ -67,3 +67,44 @@ def test_parse_all_is_lazy(row: dict[str, Any]) -> None:
     taken = list(islice(parse_all(endless(), stats), 3))
     assert len(taken) == 3
     assert consumed == 3
+
+
+class FakeRepository:
+    def __init__(self) -> None:
+        self.books: list[Any] = []
+
+    def add_many(self, books: Any) -> int:
+        count = 0
+        for b in books:
+            self.books.append(b)
+            count += 1
+        return count
+
+    def count(self) -> int:
+        return len(self.books)
+
+    def by_genre(self, genre: str) -> list[Any]:
+        return [b for b in self.books if b.genre == genre]
+
+    def top_genres(self, limit: int = 5) -> list[tuple[str, int]]:
+        return []
+
+    def average_pages(self) -> float | None:
+        return None
+
+
+def test_pipeline_run_into() -> None:
+    repo = FakeRepository()
+    rows = [
+        {"title": "B1", "author": "A1", "pages": "100", "genre": "Fantasy"},
+        {"title": "B1", "author": "A1", "pages": "100", "genre": "Fantasy"},
+        {"title": "", "author": "A2"},
+    ]
+    stats = Pipeline([FakeSource(rows)]).run_into(repo)
+    assert stats.read == 3
+    assert stats.invalid == 1
+    assert stats.duplicates == 1
+    assert stats.kept == 1
+    assert stats.stored == 1
+    assert repo.count() == 1
+

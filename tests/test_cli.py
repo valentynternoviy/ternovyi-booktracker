@@ -60,3 +60,25 @@ def test_environment_beats_default(
     main()
     assert levels == ["WARNING"]
 
+
+def test_main_with_db(
+    jsonl_file: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    db_file = tmp_path / "books.db"
+    monkeypatch.setattr(
+        "sys.argv",
+        ["booktracker", str(jsonl_file), "--db", str(db_file)],
+    )
+    main()
+    out = capsys.readouterr().out
+    assert "Записано в базу: 2" in out
+
+    # Повторний запуск
+    main()
+    out2 = capsys.readouterr().out
+    assert "Записано в базу: 0" in out2
+
+
