@@ -6,10 +6,17 @@ from pathlib import Path
 from .config import Settings
 from .errors import BookTrackerError, SourceError
 from .logging_setup import setup
-from .services.pipeline import Pipeline
+from .services.pipeline import Pipeline, PipelineStats
 from .services.ports import Source
 from .sources.csv_file import CsvSource
 from .sources.jsonl import JsonlSource, JsonSource
+from .storage import (
+    Base,
+    SqlBookRepository,
+    make_engine,
+    make_session_factory,
+    session_scope,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +43,21 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["DEBUG", "INFO", "WARNING", "ERROR"],
         help="перекриває значення з .env і змінних середовища",
     )
+    parser.add_argument("--db", type=Path, help="шлях до файлу бази даних SQLite")
     parser.add_argument("--stats", action="store_true", help="показати повну статистику")
     return parser
+
+
+def run_with_storage(sources: list[Source], db_path: Path) -> PipelineStats:
+    """Створює схему, якщо її немає, і пише потік книг у базу."""
+    engine = make_engine(db_path)
+    try:
+        Base.metadata.create_all(engine)
+        factory = make_session_factory(engine)
+        with session_scope(factory) as session:
+            return Pipeline(sources).run_into(SqlBookRepository(session))
+    finally:
+        engine.dispose()
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -47,7 +67,10 @@ def main(argv: list[str] | None = None) -> None:
 
     try:
         sources = [build_source(path) for path in args.paths]
-        stats = Pipeline(sources).run()
+        if args.db is not None:
+            stats = run_with_storage(sources, args.db)
+        else:
+            stats = Pipeline(sources).run()
     except BookTrackerError as exc:
         logger.error("%s", exc)
         raise SystemExit(1) from exc
@@ -56,6 +79,8 @@ def main(argv: list[str] | None = None) -> None:
     print(f"Відхилено: {stats.invalid}")
     print(f"Дублікатів: {stats.duplicates}")
     print(f"Залишилось: {stats.kept}")
+    if args.db is not None:
+        print(f"Записано в базу: {stats.stored}")
     if stats.pages_min is not None:
         print(f"Сторінки: min={stats.pages_min} max={stats.pages_max} avg={stats.pages_avg:.0f}")
     for genre, count in stats.by_genre.most_common():
