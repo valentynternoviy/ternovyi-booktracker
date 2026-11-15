@@ -15,3 +15,8 @@ class ParseError(SourceError):
 
 class ConfigError(BookTrackerError):
     """Некоректна конфігурація застосунку."""
+
+
+class StorageError(BookTrackerError):
+    """Проблема зі сховищем: підключення, схема, транзакція."""
+
