@@ -3,7 +3,12 @@ name = "booktracker"
 version = "0.1.0"
 description = "Трекер прочитаних книжок"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "sqlalchemy>=2.0",
+    "alembic>=1.13",
+]
 
 [project.optional-dependencies]
 dev = [
@@ -54,10 +59,16 @@ root_package = "booktracker"
 name = "Domain is independent"
 type = "forbidden"
 source_modules = ["booktracker.domain"]
-forbidden_modules = ["booktracker.services", "booktracker.sources", "booktracker.cli"]
+forbidden_modules = ["booktracker.services", "booktracker.sources", "booktracker.storage", "booktracker.cli"]
 
 [[tool.importlinter.contracts]]
 name = "Services do not know adapters"
 type = "forbidden"
 source_modules = ["booktracker.services"]
-forbidden_modules = ["booktracker.sources", "booktracker.cli"]
+forbidden_modules = ["booktracker.sources", "booktracker.storage", "booktracker.cli"]
+
+[[tool.importlinter.contracts]]
+name = "Storage knows only domain"
+type = "forbidden"
+source_modules = ["booktracker.storage"]
+forbidden_modules = ["booktracker.services", "booktracker.sources", "booktracker.cli"]

@@ -14,6 +14,8 @@ data/extra.csv
 *.egg-info/
 reports/
 scripts/generate_*.py
+scripts/measure_*.py
+scripts/run_*.py
 .coverage
 .coverage.*
 htmlcov/
