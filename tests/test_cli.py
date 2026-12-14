@@ -82,3 +82,62 @@ def test_main_with_db(
     assert "Записано в базу: 0" in out2
 
 
+def test_no_sources_exits_with_code_1(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("API_BASE_URL", "")
+    monkeypatch.setattr("sys.argv", ["booktracker"])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 1
+
+
+def test_cli_api_url_masks_token_and_saves_to_db(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import httpx
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params.get("page", "1"))
+        if page == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {
+                            "title": "API Book",
+                            "author": "API Author",
+                            "pages": 220,
+                            "category": "Sci-Fi",
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(200, json={"items": []})
+
+    def fake_make_client(base_url: str, token: str = "") -> httpx.Client:
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        return httpx.Client(
+            transport=httpx.MockTransport(handler),
+            base_url=base_url,
+            headers=headers,
+        )
+
+    monkeypatch.setattr("booktracker.cli.make_client", fake_make_client)
+    monkeypatch.setenv("API_TOKEN", "super_secret_token_4417")
+    db_file = tmp_path / "api.db"
+    monkeypatch.setattr(
+        "sys.argv",
+        ["booktracker", "--api-url", "http://api.test", "--db", str(db_file), "--log-level", "INFO"],
+    )
+    with caplog.at_level("INFO"):
+        main()
+
+    out = capsys.readouterr().out
+    assert "Прочитано записів: 1" in out
+    assert "Записано в базу: 1" in out
+    assert "super_secret_token_4417" not in caplog.text
+    assert "4417" in caplog.text
+
+
