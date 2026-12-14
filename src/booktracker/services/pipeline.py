@@ -7,7 +7,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from ..domain.models import Book
-from .ports import BookRepository, Source
+from .ports import BookSink, Source
 from .schemas import BookIn
 
 logger = logging.getLogger(__name__)
@@ -83,7 +83,7 @@ class Pipeline:
             logger.warning("skipped %d invalid rows", stats.invalid)
         return stats
 
-    def run_into(self, repository: BookRepository) -> PipelineStats:
+    def run_into(self, repository: BookSink) -> PipelineStats:
         stats = PipelineStats()
         logger.info("start processing %d source(s) into repository", len(self._sources))
 
