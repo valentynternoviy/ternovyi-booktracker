@@ -1,13 +1,15 @@
 import argparse
 import logging
 from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
 
-from .config import Settings
+from .config import Settings, mask
 from .errors import BookTrackerError, SourceError
 from .logging_setup import setup
 from .services.pipeline import Pipeline, PipelineStats
 from .services.ports import Source
+from .sources.api import ApiSource, make_client
 from .sources.csv_file import CsvSource
 from .sources.jsonl import JsonlSource, JsonSource
 from .storage import (
@@ -37,7 +39,8 @@ def build_source(path: Path) -> Source:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="booktracker")
-    parser.add_argument("paths", nargs="+", type=Path)
+    parser.add_argument("paths", nargs="*", type=Path)
+    parser.add_argument("--api-url", default="", help="адреса зовнішнього API")
     parser.add_argument(
         "--log-level",
         choices=["DEBUG", "INFO", "WARNING", "ERROR"],
@@ -66,11 +69,20 @@ def main(argv: list[str] | None = None) -> None:
     setup(args.log_level or settings.log_level)
 
     try:
-        sources = [build_source(path) for path in args.paths]
-        if args.db is not None:
-            stats = run_with_storage(sources, args.db)
-        else:
-            stats = Pipeline(sources).run()
+        with ExitStack() as stack:
+            sources: list[Source] = [build_source(path) for path in args.paths]
+            base_url = args.api_url or settings.api_base_url
+            if base_url:
+                logger.info("джерело API: %s (токен %s)", base_url, mask(settings.api_token))
+                client = stack.enter_context(make_client(base_url, settings.api_token))
+                sources.append(ApiSource(client))
+            if not sources:
+                raise SourceError("не вказано жодного джерела: файл або --api-url")
+
+            if args.db is not None:
+                stats = run_with_storage(sources, args.db)
+            else:
+                stats = Pipeline(sources).run()
     except BookTrackerError as exc:
         logger.error("%s", exc)
         raise SystemExit(1) from exc

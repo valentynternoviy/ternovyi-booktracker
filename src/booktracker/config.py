@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     batch_size: int = 500
     large_book_threshold: int = 500
     api_token: str = ""
+    api_base_url: str = ""
 
 
 def mask(secret: str) -> str:
