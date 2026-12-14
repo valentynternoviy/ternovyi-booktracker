@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     data_path: Path = Path("data/large.jsonl")
+    db_path: Path = Path("data/booktracker.db")
     log_level: str = "INFO"
     batch_size: int = 500
     large_book_threshold: int = 500
