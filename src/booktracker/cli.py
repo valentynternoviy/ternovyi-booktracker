@@ -10,6 +10,7 @@ from .logging_setup import setup
 from .services.pipeline import Pipeline, PipelineStats
 from .services.ports import Source
 from .sources.api import ApiSource, make_client
+from .sources.async_api import AsyncApiSource, make_async_client
 from .sources.csv_file import CsvSource
 from .sources.jsonl import JsonlSource, JsonSource
 from .storage import (
@@ -42,6 +43,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("paths", nargs="*", type=Path)
     parser.add_argument("--api-url", default="", help="адреса зовнішнього API")
     parser.add_argument(
+        "--async-api",
+        action="store_true",
+        help="читати API паралельно через asyncio",
+    )
+    parser.add_argument(
+        "--concurrency",
+        type=int,
+        default=10,
+        help="максимум одночасних запитів для --async-api (усталено 10)",
+    )
+    parser.add_argument(
         "--log-level",
         choices=["DEBUG", "INFO", "WARNING", "ERROR"],
         help="перекриває значення з .env і змінних середовища",
@@ -63,6 +75,22 @@ def run_with_storage(sources: list[Source], db_path: Path) -> PipelineStats:
         engine.dispose()
 
 
+def _build_api_source(
+    args: argparse.Namespace,
+    base_url: str,
+    token: str,
+    stack: ExitStack,
+) -> Source:
+    """Композиційний корінь обирає синхронний або асинхронний клієнт."""
+    if args.concurrency < 1:
+        raise SourceError("--concurrency має бути >= 1")
+    if args.async_api:
+        client = make_async_client(base_url, token, concurrency=args.concurrency)
+        return AsyncApiSource(client, concurrency=args.concurrency, owns_client=True)
+    sync_client = stack.enter_context(make_client(base_url, token))
+    return ApiSource(sync_client)
+
+
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     settings = Settings()
@@ -74,8 +102,7 @@ def main(argv: list[str] | None = None) -> None:
             base_url = args.api_url or settings.api_base_url
             if base_url:
                 logger.info("джерело API: %s (токен %s)", base_url, mask(settings.api_token))
-                client = stack.enter_context(make_client(base_url, settings.api_token))
-                sources.append(ApiSource(client))
+                sources.append(_build_api_source(args, base_url, settings.api_token, stack))
             if not sources:
                 raise SourceError("не вказано жодного джерела: файл або --api-url")
 
