@@ -2,9 +2,10 @@ import time
 import tracemalloc
 from pathlib import Path
 
+from booktracker.sources.json_file import read_rows_jsonl
+
 from booktracker.domain.parsing import to_book
 from booktracker.services.pipeline import PipelineStats, collect, deduplicate, parse_all
-from booktracker.sources.json_file import read_rows_jsonl
 
 path = Path("data/large.jsonl")
 
