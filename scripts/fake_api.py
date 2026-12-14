@@ -38,6 +38,7 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8099
 DEFAULT_COUNT = 250
 DEFAULT_SLOW = 5.0
+DEFAULT_LATENCY = 0.0
 DEFAULT_PER_PAGE = 100
 MAX_PER_PAGE = 1000
 
@@ -93,7 +94,9 @@ def build_books(count: int = DEFAULT_COUNT) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
 
     for index in range(count):
-        title = titles[index % len(titles)]
+        base_title = titles[index % len(titles)]
+        edition_num = index // (len(titles) * len(AUTHORS))
+        title = base_title if edition_num == 0 else f"{base_title} #{edition_num + 1}"
         author = AUTHORS[(index // len(titles)) % len(AUTHORS)]
         items.append({
             "id": index + 1,
@@ -196,6 +199,7 @@ class FakeApiHandler(BaseHTTPRequestHandler):
     books: ClassVar[list[dict[str, Any]]] = []
     counters: ClassVar[Counters] = Counters()
     slow_seconds: ClassVar[float] = DEFAULT_SLOW
+    latency_seconds: ClassVar[float] = DEFAULT_LATENCY
     quiet: ClassVar[bool] = False
 
     counted: bool = False
@@ -276,6 +280,8 @@ class FakeApiHandler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.OK, {"reset": True})
 
     def _books(self, query: dict[str, list[str]]) -> None:
+        if self.latency_seconds > 0:
+            time.sleep(self.latency_seconds)
         page = _positive(query, "page", default=1)
         per_page = _positive(query, "per_page", default=DEFAULT_PER_PAGE)
         if page is None or per_page is None:
@@ -367,8 +373,19 @@ def _positive(query: dict[str, list[str]], name: str, default: int) -> int | Non
     return number if number > 0 else None
 
 
+class LargeQueueHTTPServer(ThreadingHTTPServer):
+    """Сервер зі збільшеною чергою очікування зʼєднань для дослідів із паралельністю."""
+
+    request_queue_size = 128
+
+
 def make_server(
-    host: str, port: int, count: int, slow: float, quiet: bool
+    host: str,
+    port: int,
+    count: int,
+    slow: float,
+    quiet: bool,
+    latency: float = DEFAULT_LATENCY,
 ) -> ThreadingHTTPServer:
     """Збирає сервер. Винесено окремо, щоб його можна було запустити з тесту."""
     books = build_books(count)
@@ -380,15 +397,16 @@ def make_server(
     Handler.books = books
     Handler.counters = counters
     Handler.slow_seconds = slow
+    Handler.latency_seconds = latency
     Handler.quiet = quiet
 
-    server = ThreadingHTTPServer((host, port), Handler)
+    server = LargeQueueHTTPServer((host, port), Handler)
     server.daemon_threads = True
     return server
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Підставний API для заняття № 10")
+    parser = argparse.ArgumentParser(description="Підставний API для занять № 10 та № 12")
     parser.add_argument(
         "--host",
         default=DEFAULT_HOST,
@@ -401,7 +419,9 @@ def main(argv: list[str] | None = None) -> int:
         help=f"порт (усталено {DEFAULT_PORT}); 0 — обере система",
     )
     parser.add_argument(
+        "--total",
         "--count",
+        dest="count",
         type=int,
         default=DEFAULT_COUNT,
         help=f"скільки книжок у наборі (усталено {DEFAULT_COUNT})",
@@ -413,6 +433,12 @@ def main(argv: list[str] | None = None) -> int:
         help=f"затримка маршруту /slow у секундах (усталено {DEFAULT_SLOW:g})",
     )
     parser.add_argument(
+        "--latency",
+        type=float,
+        default=DEFAULT_LATENCY,
+        help=f"затримка відповіді /books у секундах (усталено {DEFAULT_LATENCY:g})",
+    )
+    parser.add_argument(
         "--quiet",
         action="store_true",
         help="не друкувати кожен запит",
@@ -420,10 +446,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.count < 1:
-        parser.error("--count має бути додатним")
+        parser.error("--total має бути додатним")
 
     try:
-        server = make_server(args.host, args.port, args.count, args.slow, args.quiet)
+        server = make_server(
+            args.host, args.port, args.count, args.slow, args.quiet, args.latency
+        )
     except OSError as exc:
         print(f"не вдалося зайняти {args.host}:{args.port} — {exc}", file=sys.stderr)
         print(
@@ -437,6 +465,8 @@ def main(argv: list[str] | None = None) -> int:
     host, port = str(bound[0]), int(bound[1])
     print(f"Підставний API слухає http://{host}:{port}")
     print(f"Книжок у наборі: {args.count}")
+    if args.latency > 0:
+        print(f"Затримка відповіді: {round(args.latency * 1000)} мс")
     sys.stdout.flush()
 
     try:
