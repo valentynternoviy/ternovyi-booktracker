@@ -141,3 +141,64 @@ def test_cli_api_url_masks_token_and_saves_to_db(
     assert "4417" in caplog.text
 
 
+def test_cli_async_api_and_invalid_concurrency(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import httpx
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params.get("page", "1"))
+        if page == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {"title": "Async Book 1", "author": "A1", "pages": 120, "category": "Sci-Fi"},
+                        {"title": "Async Book 2", "author": "A2", "pages": 220, "category": "Fantasy"},
+                    ],
+                    "total": 2,
+                    "per_page": 100,
+                },
+            )
+        return httpx.Response(200, json={"items": [], "total": 2, "per_page": 100})
+
+    def fake_make_async_client(
+        base_url: str, token: str = "", concurrency: int = 10
+    ) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+            base_url=base_url,
+        )
+
+    monkeypatch.setattr("booktracker.cli.make_async_client", fake_make_async_client)
+    db_file = tmp_path / "async_api.db"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "booktracker",
+            "--api-url",
+            "http://api.test",
+            "--async-api",
+            "--concurrency",
+            "4",
+            "--db",
+            str(db_file),
+        ],
+    )
+    main()
+    out = capsys.readouterr().out
+    assert "Прочитано записів: 2" in out
+    assert "Записано в базу: 2" in out
+
+    # Некоректне значення concurrency
+    monkeypatch.setattr(
+        "sys.argv",
+        ["booktracker", "--api-url", "http://api.test", "--async-api", "--concurrency", "0"],
+    )
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 1
+
+
